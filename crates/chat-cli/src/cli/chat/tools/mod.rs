@@ -249,6 +249,120 @@ impl Tool {
             _ => None,
         }
     }
+
+    /// Returns tool parameters as key-value pairs for display
+    ///
+    /// This method extracts the tool's parameters and returns them in display order
+    /// as (key, value) tuples. The values are formatted as strings suitable for display.
+    pub fn get_parameters(&self) -> Vec<(String, String)> {
+        match self {
+            Tool::ExecuteCommand(execute_cmd) => {
+                vec![("command".to_string(), execute_cmd.command.clone())]
+            },
+            Tool::FsRead(fs_read) => {
+                // For batch operations, summarize
+                if fs_read.operations.len() > 1 {
+                    vec![("operations".to_string(), format!("{} operations", fs_read.operations.len()))]
+                } else if let Some(first_op) = fs_read.operations.first() {
+                    // Extract path from the operation
+                    match first_op {
+                        fs_read::FsReadOperation::Line(line) => {
+                            vec![
+                                ("mode".to_string(), "line".to_string()),
+                                ("path".to_string(), line.path.clone()),
+                            ]
+                        },
+                        fs_read::FsReadOperation::Directory(dir) => {
+                            vec![
+                                ("mode".to_string(), "directory".to_string()),
+                                ("path".to_string(), dir.path.clone()),
+                            ]
+                        },
+                        fs_read::FsReadOperation::Search(search) => {
+                            vec![
+                                ("mode".to_string(), "search".to_string()),
+                                ("path".to_string(), search.path.clone()),
+                            ]
+                        },
+                        fs_read::FsReadOperation::Image(img) => {
+                            vec![
+                                ("mode".to_string(), "image".to_string()),
+                                ("paths".to_string(), format!("{} images", img.image_paths.len())),
+                            ]
+                        },
+                    }
+                } else {
+                    vec![]
+                }
+            },
+            Tool::FsWrite(fs_write) => {
+                match fs_write {
+                    fs_write::FsWrite::Create { path, summary, .. } => {
+                        let mut params = vec![
+                            ("command".to_string(), "create".to_string()),
+                            ("path".to_string(), path.clone()),
+                        ];
+                        if let Some(s) = summary {
+                            params.push(("summary".to_string(), s.clone()));
+                        }
+                        params
+                    },
+                    fs_write::FsWrite::StrReplace { path, summary, .. } => {
+                        let mut params = vec![
+                            ("command".to_string(), "str_replace".to_string()),
+                            ("path".to_string(), path.clone()),
+                        ];
+                        if let Some(s) = summary {
+                            params.push(("summary".to_string(), s.clone()));
+                        }
+                        params
+                    },
+                    fs_write::FsWrite::Insert { path, summary, .. } => {
+                        let mut params = vec![
+                            ("command".to_string(), "insert".to_string()),
+                            ("path".to_string(), path.clone()),
+                        ];
+                        if let Some(s) = summary {
+                            params.push(("summary".to_string(), s.clone()));
+                        }
+                        params
+                    },
+                    fs_write::FsWrite::Append { path, summary, .. } => {
+                        let mut params = vec![
+                            ("command".to_string(), "append".to_string()),
+                            ("path".to_string(), path.clone()),
+                        ];
+                        if let Some(s) = summary {
+                            params.push(("summary".to_string(), s.clone()));
+                        }
+                        params
+                    },
+                }
+            },
+            Tool::Custom(custom_tool) => {
+                // Try to extract parameters from params
+                if let Some(params_map) = &custom_tool.params {
+                    params_map
+                        .iter()
+                        .map(|(k, v)| {
+                            let value_str = match v {
+                                serde_json::Value::String(s) => s.clone(),
+                                serde_json::Value::Number(n) => n.to_string(),
+                                serde_json::Value::Bool(b) => b.to_string(),
+                                serde_json::Value::Array(arr) => format!("[{} items]", arr.len()),
+                                serde_json::Value::Object(obj) => format!("{{{} fields}}", obj.len()),
+                                serde_json::Value::Null => "null".to_string(),
+                            };
+                            (k.clone(), value_str)
+                        })
+                        .collect()
+                } else {
+                    vec![]
+                }
+            },
+            _ => vec![],
+        }
+    }
 }
 
 /// A tool specification to be sent to the model as part of a conversation. Maps to

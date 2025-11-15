@@ -10,6 +10,7 @@ pub mod spinner;
 pub mod system_info;
 #[cfg(test)]
 pub mod test;
+pub mod text_safe;
 pub mod tool_permission_checker;
 pub mod ui;
 

@@ -539,6 +539,14 @@ const PURPOSE_ARROW: &str = " ↳ ";
 const SUCCESS_TICK: &str = " ✓ ";
 const ERROR_EXCLAMATION: &str = " ❗ ";
 
+// New formatting constants for enhanced tool call display
+const TREE_BRANCH: &str = " ├─ ";
+const TREE_LAST: &str = " └─ ";
+const STATUS_IN_PROGRESS: &str = "⏳";
+const STATUS_COMPLETED: &str = "✓";
+const STATUS_FAILED: &str = "✗";
+const STATUS_WARNING: &str = "⚠";
+
 /// Enum used to denote the origin of a tool use event
 enum ToolUseStatus {
     /// Variant denotes that the tool use event associated with chat context is a direct result of
@@ -548,6 +556,24 @@ enum ToolUseStatus {
     /// retry for one or more previously attempted tool use. The tuple is the utterance id
     /// associated with the original user request that necessitated the tool use
     RetryInProgress(String),
+}
+
+/// Tool execution status for enhanced display formatting
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+enum ToolStatus {
+    InProgress,
+    Completed {
+        duration_ms: u64,
+        summary: Option<String>,
+    },
+    Failed {
+        error: String,
+        duration_ms: Option<u64>,
+    },
+    Warning {
+        message: String,
+    },
 }
 
 #[derive(Debug, Error)]
@@ -3556,6 +3582,124 @@ impl ChatSession {
 
         self.stdout.flush()?;
 
+        Ok(())
+    }
+
+    /// Print tool header with name and MCP server info (enhanced formatting)
+    #[allow(dead_code)]
+    fn print_tool_header_enhanced(
+        &mut self,
+        tool_use: &QueuedTool,
+        trusted: bool,
+    ) -> Result<(), ChatError> {
+        use crate::cli::chat::tools::Tool;
+
+        // Tool name with trusted indicator
+        let mut header = format!("🛠️  Using tool: {}", tool_use.tool.display_name());
+
+        // MCP server attribution
+        if let Tool::Custom(ref tool) = tool_use.tool {
+            header.push_str(&format!(" from mcp server \"{}\"", tool.server_name));
+        }
+
+        // Trusted indicator
+        if trusted {
+            header.push_str(&format!(" {}", "(trusted)".dark_green()));
+        }
+
+        execute!(
+            self.stdout,
+            StyledText::emphasis_fg(),
+            style::Print(header),
+            StyledText::reset(),
+            style::Print("\n")
+        )?;
+
+        Ok(())
+    }
+
+    /// Print tool parameters in tree format (enhanced formatting)
+    #[allow(dead_code)]
+    fn print_tool_parameters_enhanced(&mut self, tool_use: &QueuedTool) -> Result<(), ChatError> {
+        use crate::util::text_safe::format_param_value;
+
+        // Get parameters from tool
+        let params = tool_use.tool.get_parameters();
+
+        if params.is_empty() {
+            return Ok(());
+        }
+
+        let param_count = params.len();
+
+        for (idx, (key, value)) in params.iter().enumerate() {
+            let is_last = idx == param_count - 1;
+            let prefix = if is_last { TREE_LAST } else { TREE_BRANCH };
+
+            // Format value with smart truncation
+            let formatted_value = format_param_value(value, key);
+
+            execute!(
+                self.stdout,
+                style::Print(prefix),
+                StyledText::info_fg(),
+                style::Print(key),
+                StyledText::reset(),
+                style::Print(": "),
+                style::Print(formatted_value),
+                style::Print("\n")
+            )?;
+        }
+
+        self.stdout.flush()?;
+        Ok(())
+    }
+
+    /// Print tool execution status (enhanced formatting)
+    #[allow(dead_code)]
+    fn print_tool_status_enhanced(&mut self, status: ToolStatus) -> Result<(), ChatError> {
+        use crate::util::text_safe::format_duration_ms;
+
+        let (symbol, message, use_color) = match status {
+            ToolStatus::InProgress => (STATUS_IN_PROGRESS, "Executing...".to_string(), true),
+            ToolStatus::Completed {
+                duration_ms,
+                summary,
+            } => {
+                let msg = format!(
+                    "Completed in {}{}",
+                    format_duration_ms(duration_ms),
+                    summary.map(|s| format!(" ({})", s)).unwrap_or_default()
+                );
+                (STATUS_COMPLETED, msg, true)
+            },
+            ToolStatus::Failed {
+                error,
+                duration_ms,
+            } => {
+                let msg = format!(
+                    "Failed: {}{}",
+                    error,
+                    duration_ms.map(|d| format!(" after {}", format_duration_ms(d))).unwrap_or_default()
+                );
+                (STATUS_FAILED, msg, true)
+            },
+            ToolStatus::Warning { message } => (STATUS_WARNING, format!("Warning: {}", message), true),
+        };
+
+        execute!(
+            self.stdout,
+            style::Print(symbol),
+            style::Print(" "),
+            style::Print(if use_color {
+                StyledText::info(&message)
+            } else {
+                message.clone()
+            }),
+            style::Print("\n")
+        )?;
+
+        self.stdout.flush()?;
         Ok(())
     }
 
